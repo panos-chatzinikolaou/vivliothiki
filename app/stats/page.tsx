@@ -3,6 +3,15 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { supabase, Book } from '@/lib/supabase'
 import TopBar from '@/components/TopBar'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select'
 
 type GroupRow = { label: string; count: number }
 
@@ -35,8 +44,6 @@ const searchOptions = [
     { key: 'titlos', label: 'Τίτλος' },
     { key: 'etos', label: 'Έτος' },
 ]
-
-const selectClass = "w-full bg-gray-100 rounded-xl px-4 py-3 text-base outline-none text-gray-700 appearance-none"
 
 export default function StatsPage() {
     const [books, setBooks] = useState<Book[]>([])
@@ -91,20 +98,21 @@ export default function StatsPage() {
                     </div>
 
                     {/* Grouped bar chart */}
-                    <div>
-                        <div className="flex items-center justify-between mb-3">
-                            <p className="text-sm font-medium text-gray-700">Βιβλία ανά</p>
-                        </div>
-                        <select
-                            value={groupKey}
-                            onChange={e => setGroupKey(e.target.value)}
-                            className={selectClass}
-                        >
-                            {groupOptions.map(o => (
-                                <option key={o.key} value={o.key}>{o.label}</option>
-                            ))}
-                        </select>
-                        <div className="mt-4 space-y-2">
+                    <div className="space-y-3">
+                        <p className="text-sm font-medium text-gray-700">Βιβλία ανά</p>
+                        <Select value={groupKey} onValueChange={setGroupKey}>
+                            <SelectTrigger className="h-11 text-base">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {groupOptions.map(o => (
+                                    <SelectItem key={o.key} value={o.key} className="text-base py-3">
+                                        {o.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        <div className="space-y-2 pt-1">
                             {grouped.map(row => (
                                 <div key={row.label}>
                                     <div className="flex justify-between text-xs text-gray-500 mb-1">
@@ -123,48 +131,45 @@ export default function StatsPage() {
                     </div>
 
                     {/* Query search */}
-                    <div>
-                        <p className="text-sm font-medium text-gray-700 mb-3">Ερώτημα / Αναζήτηση</p>
-                        <div className="space-y-2">
-                            <select
-                                value={searchField}
-                                onChange={e => { setSearchField(e.target.value); setSearched(false) }}
-                                className={selectClass}
-                            >
+                    <div className="space-y-3">
+                        <p className="text-sm font-medium text-gray-700">Ερώτημα / Αναζήτηση</p>
+                        <Select value={searchField} onValueChange={v => { setSearchField(v); setSearched(false) }}>
+                            <SelectTrigger className="h-11 text-base">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
                                 {searchOptions.map(o => (
-                                    <option key={o.key} value={o.key}>{o.label}</option>
+                                    <SelectItem key={o.key} value={o.key} className="text-base py-3">
+                                        {o.label}
+                                    </SelectItem>
                                 ))}
-                            </select>
-                            <div className="flex gap-2">
-                                <input
-                                    type="text"
-                                    placeholder={`Αναζήτηση σε: ${searchOptions.find(o => o.key === searchField)?.label}`}
-                                    value={searchQ}
-                                    onChange={e => { setSearchQ(e.target.value); setSearched(false) }}
-                                    onKeyDown={e => e.key === 'Enter' && runSearch()}
-                                    className="flex-1 bg-gray-100 rounded-xl px-4 py-3 text-base outline-none"
-                                />
-                                <button
-                                    onClick={runSearch}
-                                    className="bg-violet-600 text-white text-sm px-4 rounded-xl font-medium"
-                                >
-                                    Αναζήτηση
-                                </button>
-                            </div>
+                            </SelectContent>
+                        </Select>
+                        <div className="flex gap-2">
+                            <Input
+                                placeholder={`Αναζήτηση σε: ${searchOptions.find(o => o.key === searchField)?.label}`}
+                                value={searchQ}
+                                onChange={e => { setSearchQ(e.target.value); setSearched(false) }}
+                                onKeyDown={e => e.key === 'Enter' && runSearch()}
+                                className="flex-1 h-11 text-base"
+                            />
+                            <Button onClick={runSearch} className="h-11 bg-violet-600 hover:bg-violet-700">
+                                Αναζήτηση
+                            </Button>
                         </div>
 
                         {searched && (
-                            <div className="mt-4">
+                            <div className="pt-2">
                                 <p className="text-xs text-gray-400 mb-2">{results.length} αποτελέσματα</p>
                                 {results.length === 0 ? (
                                     <p className="text-sm text-gray-400 text-center py-4">Δεν βρέθηκαν</p>
                                 ) : (
-                                    <div className="space-y-1">
+                                    <div className="divide-y divide-gray-100">
                                         {results.map(b => (
                                             <Link
                                                 key={b.id}
                                                 href={`/books/${b.id}`}
-                                                className="flex items-center gap-3 py-2.5 border-b border-gray-100"
+                                                className="flex items-center gap-3 py-3"
                                             >
                                                 <div className="flex-1 min-w-0">
                                                     <p className="text-sm font-medium truncate">{b.titlos}</p>
