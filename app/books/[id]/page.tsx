@@ -13,10 +13,16 @@ export default function BookDetailPage() {
     const [book, setBook] = useState<Book | null>(null)
     const [editing, setEditing] = useState(false)
 
-    useEffect(() => {
-        supabase.from('books').select('*').eq('id', id).single()
-            .then(({ data }) => { if (data) setBook(data) })
-    }, [id])
+    async function loadBook() {
+        const { data } = await supabase
+            .from('books')
+            .select('*, rafi:rafia(*, vivliothiki:vivliothikes(*))')
+            .eq('id', id)
+            .single()
+        if (data) setBook(data)
+    }
+
+    useEffect(() => { loadBook() }, [id])
 
     async function handleSubmit(values: BookFormValues, coverFile: File | null, coverUrl: string | null) {
         if (!book) return
@@ -33,14 +39,23 @@ export default function BookDetailPage() {
         }
 
         await supabase.from('books').update({
-            ...values,
+            kodikos: values.kodikos || null,
+            titlos: values.titlos,
+            syngrafeas: values.syngrafeas || null,
+            tomos: values.tomos || null,
+            kategoria: values.kategoria || null,
+            ekdotis: values.ekdotis || null,
+            ekdosi: values.ekdosi || null,
             etos: values.etos ? parseInt(values.etos) : null,
+            rafi_id: values.rafi_id || null,
+            glossa: values.glossa || null,
+            isbn: values.isbn || null,
+            simeioseis: values.simeioseis || null,
             cover_url: finalCoverUrl,
             cover_path: coverPath,
         }).eq('id', book.id)
 
-        const { data } = await supabase.from('books').select('*').eq('id', book.id).single()
-        if (data) setBook(data)
+        await loadBook()
         setEditing(false)
     }
 
@@ -54,6 +69,9 @@ export default function BookDetailPage() {
     if (!book) return <p className="p-8 text-center text-sm text-gray-400">Φόρτωση...</p>
 
     if (editing) {
+        // Find vivliothiki_id from the nested rafi relation
+        const vivliothiki_id = book.rafi?.vivliothiki_id ?? ''
+
         return (
             <div className="pb-8">
                 <TopBar title="Επεξεργασία" backHref="/" />
@@ -67,7 +85,8 @@ export default function BookDetailPage() {
                         ekdotis: book.ekdotis ?? '',
                         ekdosi: book.ekdosi ?? '',
                         etos: book.etos ? String(book.etos) : '',
-                        rafi: book.rafi ?? '',
+                        vivliothiki_id,
+                        rafi_id: book.rafi_id ?? '',
                         glossa: book.glossa ?? '',
                         isbn: book.isbn ?? '',
                         simeioseis: book.simeioseis ?? '',
@@ -81,7 +100,11 @@ export default function BookDetailPage() {
         )
     }
 
-    // View mode
+    // Location label
+    const locationLabel = book.rafi
+        ? `${book.rafi.vivliothiki?.onoma} / Σειρά ${book.rafi.seira} / Στήλη ${book.rafi.stili}`
+        : '—'
+
     const fields: [string, string | number | null][] = [
         ['Κωδικός', book.kodikos],
         ['Συγγραφέας', book.syngrafeas],
@@ -90,7 +113,7 @@ export default function BookDetailPage() {
         ['Εκδότης', book.ekdotis],
         ['Έκδοση', book.ekdosi],
         ['Έτος', book.etos],
-        ['Ράφι', book.rafi],
+        ['Τοποθεσία', locationLabel],
         ['Γλώσσα', book.glossa],
         ['ISBN', book.isbn],
     ]
@@ -103,22 +126,17 @@ export default function BookDetailPage() {
                 <Button variant="outline" onClick={() => setEditing(true)} className="flex-1 h-11 text-base">
                     Επεξεργασία
                 </Button>
-                <Button variant="outline" onClick={deleteBook} className="flex-1 h-11 text-base text-red-500 border-red-100 hover:bg-red-50">
+                <Button variant="outline" onClick={deleteBook}
+                        className="flex-1 h-11 text-base text-red-500 border-red-100 hover:bg-red-50">
                     Διαγραφή
                 </Button>
             </div>
 
             <div className="px-4 py-5 space-y-5">
-                {/* Cover + title */}
                 <div className="flex gap-4 items-start">
                     {book.cover_url ? (
-                        <Image
-                            src={book.cover_url}
-                            alt={book.titlos}
-                            width={80}
-                            height={112}
-                            className="object-cover rounded-xl flex-shrink-0 bg-gray-100"
-                        />
+                        <Image src={book.cover_url} alt={book.titlos} width={80} height={112}
+                               className="object-cover rounded-xl flex-shrink-0 bg-gray-100" />
                     ) : (
                         <div className="w-20 h-28 bg-violet-100 rounded-xl flex-shrink-0 flex items-center justify-center text-violet-600 font-medium text-lg">
                             {book.titlos.slice(0, 2).toUpperCase()}
@@ -130,17 +148,15 @@ export default function BookDetailPage() {
                     </div>
                 </div>
 
-                {/* Fields grid */}
                 <div className="divide-y divide-gray-100">
                     {fields.map(([label, value]) => (
-                        <div key={label} className="flex justify-between py-3">
-                            <span className="text-sm text-gray-400">{label}</span>
+                        <div key={label} className="flex justify-between py-3 gap-4">
+                            <span className="text-sm text-gray-400 flex-shrink-0">{label}</span>
                             <span className="text-sm text-gray-800 text-right">{value ?? '—'}</span>
                         </div>
                     ))}
                 </div>
 
-                {/* Notes */}
                 {book.simeioseis && (
                     <div className="bg-gray-50 rounded-xl p-4">
                         <p className="text-xs text-gray-400 mb-1">Σημειώσεις</p>

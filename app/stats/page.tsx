@@ -1,7 +1,7 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
-import { supabase, Book } from '@/lib/supabase'
+import { supabase, Book, Vivliothiki, Rafi } from '@/lib/supabase'
 import TopBar from '@/components/TopBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,12 +13,43 @@ import {
     SelectValue,
 } from '@/components/ui/select'
 
+type BookWithRafi = Book & {
+    rafi: (Rafi & { vivliothiki: Vivliothiki }) | null
+}
+
 type GroupRow = { label: string; count: number }
 
-function groupBy(books: Book[], key: keyof Book): GroupRow[] {
+type GroupKey =
+    | 'kategoria'
+    | 'glossa'
+    | 'ekdotis'
+    | 'etos'
+    | 'syngrafeas'
+    | 'rafi'
+    | 'vivliothiki'
+
+type SearchField =
+    | 'titlos'
+    | 'syngrafeas'
+    | 'kategoria'
+    | 'ekdotis'
+    | 'glossa'
+    | 'etos'
+    | 'isbn'
+
+function groupBooks(books: BookWithRafi[], key: GroupKey): GroupRow[] {
     const map: Record<string, number> = {}
     for (const b of books) {
-        const val = String((b[key] as string) || 'Άγνωστο')
+        let val = 'Άγνωστο'
+        if (key === 'rafi') {
+            val = b.rafi
+                ? `${b.rafi.vivliothiki.onoma} / Σ${b.rafi.seira} / Σ${b.rafi.stili}`
+                : 'Χωρίς ράφι'
+        } else if (key === 'vivliothiki') {
+            val = b.rafi?.vivliothiki.onoma ?? 'Χωρίς βιβλιοθήκη'
+        } else {
+            val = String(b[key as keyof Book] ?? 'Άγνωστο')
+        }
         map[val] = (map[val] ?? 0) + 1
     }
     return Object.entries(map)
@@ -26,8 +57,9 @@ function groupBy(books: Book[], key: keyof Book): GroupRow[] {
         .sort((a, b) => b.count - a.count)
 }
 
-const groupOptions = [
+const groupOptions: { key: GroupKey; label: string }[] = [
     { key: 'kategoria', label: 'Κατηγορία' },
+    { key: 'vivliothiki', label: 'Βιβλιοθήκη' },
     { key: 'rafi', label: 'Ράφι' },
     { key: 'syngrafeas', label: 'Συγγραφέας' },
     { key: 'glossa', label: 'Γλώσσα' },
@@ -35,43 +67,69 @@ const groupOptions = [
     { key: 'etos', label: 'Έτος' },
 ]
 
-const searchOptions = [
+const searchOptions: { key: SearchField; label: string }[] = [
+    { key: 'titlos', label: 'Τίτλος' },
     { key: 'syngrafeas', label: 'Συγγραφέας' },
     { key: 'kategoria', label: 'Κατηγορία' },
-    { key: 'rafi', label: 'Ράφι' },
     { key: 'ekdotis', label: 'Εκδότης' },
     { key: 'glossa', label: 'Γλώσσα' },
-    { key: 'titlos', label: 'Τίτλος' },
     { key: 'etos', label: 'Έτος' },
+    { key: 'isbn', label: 'ISBN' },
 ]
 
 export default function StatsPage() {
-    const [books, setBooks] = useState<Book[]>([])
+    const [books, setBooks] = useState<BookWithRafi[]>([])
+    const [vivliothikes, setVivliothikes] = useState<Vivliothiki[]>([])
     const [loading, setLoading] = useState(true)
-    const [groupKey, setGroupKey] = useState('kategoria')
+    const [groupKey, setGroupKey] = useState<GroupKey>('kategoria')
     const [searchQ, setSearchQ] = useState('')
-    const [searchField, setSearchField] = useState('syngrafeas')
-    const [results, setResults] = useState<Book[]>([])
+    const [searchField, setSearchField] = useState<SearchField>('syngrafeas')
+    const [filterVivliothiki, setFilterVivliothiki] = useState('all')
+    const [results, setResults] = useState<BookWithRafi[]>([])
     const [searched, setSearched] = useState(false)
 
-    useEffect(() => {
-        supabase.from('books').select('*')
-            .then(({ data }) => { setBooks(data ?? []); setLoading(false) })
+    const load = useCallback(async () => {
+        const [{ data: booksData }, { data: vivData }] = await Promise.all([
+            supabase
+                .from('books')
+                .select('*, rafi:rafia(*, vivliothiki:vivliothikes(*))')
+                .order('titlos'),
+            supabase.from('vivliothikes').select('*').order('onoma'),
+        ])
+        setBooks((booksData ?? []) as BookWithRafi[])
+        setVivliothikes((vivData ?? []) as Vivliothiki[])
+        setLoading(false)
     }, [])
 
-    const grouped = groupBy(books, groupKey as keyof Book)
+    useEffect(() => { load() }, [load])
+
+    const filteredBooks = filterVivliothiki === 'all'
+        ? books
+        : books.filter(b => b.rafi?.vivliothiki.id === filterVivliothiki)
+
+    const grouped = groupBooks(filteredBooks, groupKey)
     const maxCount = grouped[0]?.count ?? 1
 
     async function runSearch() {
         if (!searchQ.trim()) return
-        const { data } = await supabase
+        let q = supabase
             .from('books')
-            .select('*')
+            .select('*, rafi:rafia(*, vivliothiki:vivliothikes(*))')
             .ilike(searchField, `%${searchQ.trim()}%`)
             .order('titlos')
-        setResults(data ?? [])
+        if (filterVivliothiki !== 'all') {
+            // filter by vivliothiki via rafi join — post-filter on client
+        }
+        const { data } = await q
+        let res = (data ?? []) as BookWithRafi[]
+        if (filterVivliothiki !== 'all') {
+            res = res.filter(b => b.rafi?.vivliothiki.id === filterVivliothiki)
+        }
+        setResults(res)
         setSearched(true)
     }
+
+    const uniqueVivliothikes = new Set(books.map(b => b.rafi?.vivliothiki_id).filter(Boolean)).size
 
     return (
         <div className="pb-10">
@@ -87,7 +145,7 @@ export default function StatsPage() {
                         {[
                             { label: 'Σύνολο βιβλίων', value: books.length },
                             { label: 'Κατηγορίες', value: new Set(books.map(b => b.kategoria).filter(Boolean)).size },
-                            { label: 'Ράφια', value: new Set(books.map(b => b.rafi).filter(Boolean)).size },
+                            { label: 'Βιβλιοθήκες', value: uniqueVivliothikes },
                             { label: 'Συγγραφείς', value: new Set(books.map(b => b.syngrafeas).filter(Boolean)).size },
                         ].map(c => (
                             <div key={c.label} className="bg-gray-50 rounded-2xl p-4">
@@ -97,10 +155,30 @@ export default function StatsPage() {
                         ))}
                     </div>
 
+                    {/* Filter by vivliothiki */}
+                    {vivliothikes.length > 0 && (
+                        <div className="space-y-2">
+                            <p className="text-sm font-medium text-gray-700">Φίλτρο βιβλιοθήκης</p>
+                            <Select value={filterVivliothiki} onValueChange={setFilterVivliothiki}>
+                                <SelectTrigger className="h-11 text-base">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all" className="text-base py-3">Όλες οι βιβλιοθήκες</SelectItem>
+                                    {vivliothikes.map(v => (
+                                        <SelectItem key={v.id} value={v.id} className="text-base py-3">
+                                            {v.onoma}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    )}
+
                     {/* Grouped bar chart */}
                     <div className="space-y-3">
                         <p className="text-sm font-medium text-gray-700">Βιβλία ανά</p>
-                        <Select value={groupKey} onValueChange={setGroupKey}>
+                        <Select value={groupKey} onValueChange={v => setGroupKey(v as GroupKey)}>
                             <SelectTrigger className="h-11 text-base">
                                 <SelectValue />
                             </SelectTrigger>
@@ -113,15 +191,17 @@ export default function StatsPage() {
                             </SelectContent>
                         </Select>
                         <div className="space-y-2 pt-1">
-                            {grouped.map(row => (
+                            {grouped.length === 0 ? (
+                                <p className="text-sm text-gray-400 text-center py-4">Δεν υπάρχουν δεδομένα</p>
+                            ) : grouped.map(row => (
                                 <div key={row.label}>
                                     <div className="flex justify-between text-xs text-gray-500 mb-1">
-                                        <span className="truncate max-w-[70%]">{row.label}</span>
+                                        <span className="truncate max-w-[75%]">{row.label}</span>
                                         <span className="font-medium text-gray-700">{row.count}</span>
                                     </div>
                                     <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
                                         <div
-                                            className="h-full bg-violet-400 rounded-full"
+                                            className="h-full bg-violet-400 rounded-full transition-all"
                                             style={{ width: `${(row.count / maxCount) * 100}%` }}
                                         />
                                     </div>
@@ -133,7 +213,7 @@ export default function StatsPage() {
                     {/* Query search */}
                     <div className="space-y-3">
                         <p className="text-sm font-medium text-gray-700">Ερώτημα / Αναζήτηση</p>
-                        <Select value={searchField} onValueChange={v => { setSearchField(v); setSearched(false) }}>
+                        <Select value={searchField} onValueChange={v => { setSearchField(v as SearchField); setSearched(false) }}>
                             <SelectTrigger className="h-11 text-base">
                                 <SelectValue />
                             </SelectTrigger>
@@ -166,14 +246,15 @@ export default function StatsPage() {
                                 ) : (
                                     <div className="divide-y divide-gray-100">
                                         {results.map(b => (
-                                            <Link
-                                                key={b.id}
-                                                href={`/books/${b.id}`}
-                                                className="flex items-center gap-3 py-3"
-                                            >
+                                            <Link key={b.id} href={`/books/${b.id}`} className="flex items-center gap-3 py-3">
                                                 <div className="flex-1 min-w-0">
                                                     <p className="text-sm font-medium truncate">{b.titlos}</p>
                                                     <p className="text-xs text-gray-500">{b.syngrafeas}</p>
+                                                    {b.rafi && (
+                                                        <p className="text-xs text-teal-600 mt-0.5">
+                                                            {b.rafi.vivliothiki.onoma} / Σειρά {b.rafi.seira} / Στήλη {b.rafi.stili}
+                                                        </p>
+                                                    )}
                                                 </div>
                                                 {b.kategoria && (
                                                     <span className="text-xs bg-violet-50 text-violet-700 px-2 py-0.5 rounded-full flex-shrink-0">

@@ -5,6 +5,21 @@ export const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
+export type Vivliothiki = {
+    id: string
+    onoma: string
+    created_at: string
+}
+
+export type Rafi = {
+    id: string
+    vivliothiki_id: string
+    seira: number
+    stili: number
+    created_at: string
+    vivliothiki?: Vivliothiki
+}
+
 export type Book = {
     id: string
     kodikos: string | null
@@ -15,11 +30,12 @@ export type Book = {
     ekdotis: string | null
     ekdosi: string | null
     etos: number | null
-    rafi: string | null
+    rafi_id: string | null
     glossa: string | null
     isbn: string | null
     simeioseis: string | null
     cover_url: string | null
     cover_path: string | null
     created_at: string
+    rafi?: Rafi & { vivliothiki: Vivliothiki }
 }

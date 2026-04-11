@@ -2,8 +2,8 @@
 import { useEffect, useState, useRef } from 'react'
 import { useForm, Controller } from 'react-hook-form'
 import Image from 'next/image'
-import { supabase } from '@/lib/supabase'
-import { fetchByISBN } from '@/lib/openlibrary'
+import { supabase, Vivliothiki, Rafi } from '@/lib/supabase'
+import { fetchByISBN } from '@/lib/googlebooks'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -25,7 +25,8 @@ export type BookFormValues = {
     ekdotis: string
     ekdosi: string
     etos: string
-    rafi: string
+    vivliothiki_id: string
+    rafi_id: string
     glossa: string
     isbn: string
     simeioseis: string
@@ -39,8 +40,6 @@ type Props = {
     onCancel?: () => void
 }
 
-type AdminItem = { id: string; value: string }
-
 const textFields: { key: keyof BookFormValues; label: string; inputMode?: string }[] = [
     { key: 'kodikos', label: 'Κωδικός' },
     { key: 'titlos', label: 'Τίτλος *' },
@@ -50,27 +49,23 @@ const textFields: { key: keyof BookFormValues; label: string; inputMode?: string
     { key: 'ekdosi', label: 'Έκδοση' },
     { key: 'etos', label: 'Έτος', inputMode: 'numeric' },
     { key: 'glossa', label: 'Γλώσσα' },
-    { key: 'isbn', label: 'ISBN', inputMode: 'numeric' },
 ]
 
-export default function BookForm({
-                                     defaultValues,
-                                     defaultCoverUrl,
-                                     onSubmit,
-                                     submitLabel,
-                                     onCancel,
-                                 }: Props) {
+export default function BookForm({ defaultValues, defaultCoverUrl, onSubmit, submitLabel, onCancel }: Props) {
     const { register, handleSubmit, control, setValue, watch, formState: { isSubmitting } } =
         useForm<BookFormValues>({
             defaultValues: {
                 kodikos: '', titlos: '', syngrafeas: '', tomos: '', kategoria: '',
-                ekdotis: '', ekdosi: '', etos: '', rafi: '', glossa: '', isbn: '', simeioseis: '',
+                ekdotis: '', ekdosi: '', etos: '', vivliothiki_id: '', rafi_id: '',
+                glossa: '', isbn: '', simeioseis: '',
                 ...defaultValues,
             },
         })
 
-    const [kategoriesList, setKategoriesList] = useState<AdminItem[]>([])
-    const [rafiList, setRafiList] = useState<AdminItem[]>([])
+    const [kategoriesList, setKategoriesList] = useState<string[]>([])
+    const [vivliothikes, setVivliothikes] = useState<Vivliothiki[]>([])
+    const [allRafia, setAllRafia] = useState<Rafi[]>([])
+    const [filteredRafia, setFilteredRafia] = useState<Rafi[]>([])
     const [coverUrl, setCoverUrl] = useState<string | null>(defaultCoverUrl ?? null)
     const [coverFile, setCoverFile] = useState<File | null>(null)
     const [coverPreview, setCoverPreview] = useState<string | null>(null)
@@ -78,14 +73,32 @@ export default function BookForm({
     const fileRef = useRef<HTMLInputElement>(null)
 
     const isbnValue = watch('isbn')
+    const selectedVivliothiki = watch('vivliothiki_id')
 
     useEffect(() => {
-        supabase.from('admin_lists').select('*').order('value').then(({ data }) => {
-            const all = data ?? []
-            setKategoriesList(all.filter((r: any) => r.type === 'kategoria').map((r: any) => ({ id: r.id, value: r.value })))
-            setRafiList(all.filter((r: any) => r.type === 'rafi').map((r: any) => ({ id: r.id, value: r.value })))
-        })
+        // Load categories
+        supabase.from('admin_lists').select('*').eq('type', 'kategoria').order('value')
+            .then(({ data }) => setKategoriesList((data ?? []).map((r: any) => r.value)))
+
+        // Load vivliothikes
+        supabase.from('vivliothikes').select('*').order('onoma')
+            .then(({ data }) => setVivliothikes(data ?? []))
+
+        // Load all rafia
+        supabase.from('rafia').select('*').order('seira').order('stili')
+            .then(({ data }) => setAllRafia(data ?? []))
     }, [])
+
+    // Filter rafia when vivliothiki changes
+    useEffect(() => {
+        if (!selectedVivliothiki) {
+            setFilteredRafia([])
+            setValue('rafi_id', '')
+            return
+        }
+        setFilteredRafia(allRafia.filter(r => r.vivliothiki_id === selectedVivliothiki))
+        setValue('rafi_id', '')
+    }, [selectedVivliothiki, allRafia, setValue])
 
     async function lookupISBN() {
         if (!isbnValue) return
@@ -113,25 +126,23 @@ export default function BookForm({
     return (
         <form onSubmit={handleSubmit(v => onSubmit(v, coverFile, coverUrl))} className="px-4 py-4 space-y-5">
 
-            {/* ISBN auto-fill */}
+            {/* ISBN */}
             <div className="bg-violet-50 rounded-2xl p-4 space-y-2">
                 <Label className="text-violet-700 font-medium">Αυτόματη συμπλήρωση από ISBN</Label>
                 <div className="flex gap-2">
                     <Input
                         {...register('isbn')}
                         inputMode="numeric"
-                        placeholder="π.χ. 9780135957059"
+                        placeholder="π.χ. 9786180328387"
                         className="flex-1 text-base h-11 bg-white border-violet-200"
                     />
-                    <Button
-                        type="button"
-                        onClick={lookupISBN}
-                        disabled={isbnLoading || !isbnValue}
-                        className="bg-violet-600 hover:bg-violet-700 h-11"
-                    >
+                    <Button type="button" onClick={lookupISBN}
+                            disabled={isbnLoading || !isbnValue}
+                            className="bg-violet-600 hover:bg-violet-700 h-11">
                         {isbnLoading ? '...' : 'Fetch'}
                     </Button>
                 </div>
+                <p className="text-xs text-violet-500">Αναζήτηση σε Google Books + Open Library</p>
             </div>
 
             {/* Cover */}
@@ -139,13 +150,8 @@ export default function BookForm({
                 <Label>Εξώφυλλο</Label>
                 <div className="flex gap-4 items-end">
                     {preview ? (
-                        <Image
-                            src={preview}
-                            alt="cover"
-                            width={64}
-                            height={96}
-                            className="object-cover rounded-xl flex-shrink-0"
-                        />
+                        <Image src={preview} alt="cover" width={64} height={96}
+                               className="object-cover rounded-xl flex-shrink-0" />
                     ) : (
                         <div className="w-16 h-24 bg-gray-100 rounded-xl flex-shrink-0 flex items-center justify-center">
                             <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
@@ -160,8 +166,8 @@ export default function BookForm({
                 </div>
             </div>
 
-            {/* Text fields (excluding isbn which is in the ISBN block) */}
-            {textFields.filter(f => f.key !== 'isbn').map(f => (
+            {/* Text fields */}
+            {textFields.map(f => (
                 <div key={f.key} className="space-y-1.5">
                     <Label htmlFor={f.key}>{f.label}</Label>
                     <Input
@@ -173,50 +179,77 @@ export default function BookForm({
                 </div>
             ))}
 
-            {/* Κατηγορία — shadcn Select */}
+            {/* Κατηγορία */}
             <div className="space-y-1.5">
                 <Label>Κατηγορία</Label>
-                <Controller
-                    name="kategoria"
-                    control={control}
-                    render={({ field }) => (
-                        <Select value={field.value} onValueChange={field.onChange}>
-                            <SelectTrigger className="h-11 text-base">
-                                <SelectValue placeholder="Επίλεξε κατηγορία..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {kategoriesList.map(k => (
-                                    <SelectItem key={k.id} value={k.value} className="text-base py-3">
-                                        {k.value}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    )}
+                <Controller name="kategoria" control={control}
+                            render={({ field }) => (
+                                <Select value={field.value} onValueChange={field.onChange}>
+                                    <SelectTrigger className="h-11 text-base">
+                                        <SelectValue placeholder="Επίλεξε κατηγορία..." />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {kategoriesList.map(k => (
+                                            <SelectItem key={k} value={k} className="text-base py-3">{k}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            )}
                 />
             </div>
 
-            {/* Ράφι — shadcn Select */}
-            <div className="space-y-1.5">
-                <Label>Ράφι</Label>
-                <Controller
-                    name="rafi"
-                    control={control}
-                    render={({ field }) => (
-                        <Select value={field.value} onValueChange={field.onChange}>
-                            <SelectTrigger className="h-11 text-base">
-                                <SelectValue placeholder="Επίλεξε ράφι..." />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {rafiList.map(r => (
-                                    <SelectItem key={r.id} value={r.value} className="text-base py-3">
-                                        {r.value}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    )}
-                />
+            {/* Τοποθεσία — Βιβλιοθήκη */}
+            <div className="space-y-3 border border-gray-200 rounded-2xl p-4">
+                <p className="text-sm font-medium text-gray-700">Τοποθεσία</p>
+
+                <div className="space-y-1.5">
+                    <Label>Βιβλιοθήκη</Label>
+                    <Controller name="vivliothiki_id" control={control}
+                                render={({ field }) => (
+                                    <Select value={field.value} onValueChange={field.onChange}>
+                                        <SelectTrigger className="h-11 text-base">
+                                            <SelectValue placeholder="Επίλεξε βιβλιοθήκη..." />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {vivliothikes.map(v => (
+                                                <SelectItem key={v.id} value={v.id} className="text-base py-3">
+                                                    {v.onoma}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                )}
+                    />
+                </div>
+
+                {/* Ράφι — εμφανίζεται μόνο αν επιλεγεί βιβλιοθήκη */}
+                {selectedVivliothiki && (
+                    <div className="space-y-1.5">
+                        <Label>Ράφι (Σειρά / Στήλη)</Label>
+                        <Controller name="rafi_id" control={control}
+                                    render={({ field }) => (
+                                        <Select value={field.value} onValueChange={field.onChange}>
+                                            <SelectTrigger className="h-11 text-base">
+                                                <SelectValue placeholder="Επίλεξε ράφι..." />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {filteredRafia.length === 0 ? (
+                                                    <div className="px-4 py-3 text-sm text-gray-400">
+                                                        Δεν υπάρχουν ράφια — πρόσθεσε από τη Διαχείριση
+                                                    </div>
+                                                ) : (
+                                                    filteredRafia.map(r => (
+                                                        <SelectItem key={r.id} value={r.id} className="text-base py-3">
+                                                            Σειρά {r.seira} / Στήλη {r.stili}
+                                                        </SelectItem>
+                                                    ))
+                                                )}
+                                            </SelectContent>
+                                        </Select>
+                                    )}
+                        />
+                    </div>
+                )}
             </div>
 
             {/* Σημειώσεις */}
@@ -237,11 +270,8 @@ export default function BookForm({
                         Ακύρωση
                     </Button>
                 )}
-                <Button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 h-12 text-base bg-violet-600 hover:bg-violet-700"
-                >
+                <Button type="submit" disabled={isSubmitting}
+                        className="flex-1 h-12 text-base bg-violet-600 hover:bg-violet-700">
                     {isSubmitting ? 'Αποθήκευση...' : submitLabel}
                 </Button>
             </div>

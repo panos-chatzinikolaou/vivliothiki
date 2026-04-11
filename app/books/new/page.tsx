@@ -22,8 +22,18 @@ export default function NewBookPage() {
         }
 
         await supabase.from('books').insert({
-            ...values,
+            kodikos: values.kodikos || null,
+            titlos: values.titlos,
+            syngrafeas: values.syngrafeas || null,
+            tomos: values.tomos || null,
+            kategoria: values.kategoria || null,
+            ekdotis: values.ekdotis || null,
+            ekdosi: values.ekdosi || null,
             etos: values.etos ? parseInt(values.etos) : null,
+            rafi_id: values.rafi_id || null,
+            glossa: values.glossa || null,
+            isbn: values.isbn || null,
+            simeioseis: values.simeioseis || null,
             cover_url: finalCoverUrl,
             cover_path: coverPath,
         })

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import Image from 'next/image'
 import HamburgerMenu from './HamburgerMenu'
 
 type Props = {
@@ -17,7 +18,7 @@ export default function TopBar({ title, backHref }: Props) {
                         </svg>
                     </Link>
                 )}
-                <img src="/logo.svg" alt="logo" className="w-8 h-8" />
+                <Image src="/logo.svg" alt="Βιβλιοθήκη" width={40} height={40} className="flex-shrink-0" />
                 <h1 className="text-lg font-medium truncate">{title}</h1>
             </div>
             <HamburgerMenu />
