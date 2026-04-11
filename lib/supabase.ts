@@ -31,6 +31,7 @@ export type Book = {
     ekdosi: string | null
     etos: number | null
     rafi_id: string | null
+    vivliothiki_onoma: string | null
     glossa: string | null
     isbn: string | null
     simeioseis: string | null

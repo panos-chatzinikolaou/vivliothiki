@@ -32,9 +32,9 @@ export default function BookCard({ book }: { book: Book }) {
               {book.kategoria}
             </span>
                     )}
-                    {book.rafi && (
+                    {book.vivliothiki_onoma && (
                         <span className="text-xs bg-teal-50 text-teal-700 px-2 py-0.5 rounded-full">
-              {book.rafi}
+              {book.vivliothiki_onoma}
             </span>
                     )}
                 </div>

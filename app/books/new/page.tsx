@@ -1,11 +1,18 @@
 'use client'
 import { useRouter } from 'next/navigation'
-import { supabase } from '@/lib/supabase'
+import { supabase, Vivliothiki } from '@/lib/supabase'
 import TopBar from '@/components/TopBar'
 import BookForm, { BookFormValues } from '@/components/BookForm'
+import { useEffect, useState } from 'react'
 
 export default function NewBookPage() {
     const router = useRouter()
+    const [vivliothikes, setVivliothikes] = useState<Vivliothiki[]>([])
+
+    useEffect(() => {
+        supabase.from('vivliothikes').select('*')
+            .then(({ data }) => setVivliothikes((data ?? []) as Vivliothiki[]))
+    }, [])
 
     async function handleSubmit(values: BookFormValues, coverFile: File | null, coverUrl: string | null) {
         let finalCoverUrl = coverUrl
@@ -21,6 +28,8 @@ export default function NewBookPage() {
             }
         }
 
+        const vivliothiki_onoma = vivliothikes.find(v => v.id === values.vivliothiki_id)?.onoma ?? null
+
         await supabase.from('books').insert({
             kodikos: values.kodikos || null,
             titlos: values.titlos,
@@ -31,6 +40,7 @@ export default function NewBookPage() {
             ekdosi: values.ekdosi || null,
             etos: values.etos ? parseInt(values.etos) : null,
             rafi_id: values.rafi_id || null,
+            vivliothiki_onoma,
             glossa: values.glossa || null,
             isbn: values.isbn || null,
             simeioseis: values.simeioseis || null,

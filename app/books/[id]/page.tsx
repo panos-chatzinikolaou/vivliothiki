@@ -1,8 +1,8 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Image from 'next/image'
-import { supabase, Book } from '@/lib/supabase'
+import { supabase, Book, Vivliothiki } from '@/lib/supabase'
 import TopBar from '@/components/TopBar'
 import BookForm, { BookFormValues } from '@/components/BookForm'
 import { Button } from '@/components/ui/button'
@@ -11,18 +11,26 @@ export default function BookDetailPage() {
     const { id } = useParams<{ id: string }>()
     const router = useRouter()
     const [book, setBook] = useState<Book | null>(null)
+    const [vivliothikes, setVivliothikes] = useState<Vivliothiki[]>([])
     const [editing, setEditing] = useState(false)
 
-    async function loadBook() {
+    const loadBook = useCallback(async () => {
+        if (!id || id === 'undefined') return
         const { data } = await supabase
             .from('books')
             .select('*, rafi:rafia(*, vivliothiki:vivliothikes(*))')
             .eq('id', id)
             .single()
-        if (data) setBook(data)
-    }
+        if (data) setBook(data as Book)
+    }, [id])
 
-    useEffect(() => { loadBook() }, [id])
+    const loadVivliothikes = useCallback(async () => {
+        const { data } = await supabase.from('vivliothikes').select('*')
+        setVivliothikes((data ?? []) as Vivliothiki[])
+    }, [])
+
+    useEffect(() => { loadBook() }, [loadBook])
+    useEffect(() => { loadVivliothikes() }, [loadVivliothikes])
 
     async function handleSubmit(values: BookFormValues, coverFile: File | null, coverUrl: string | null) {
         if (!book) return
@@ -38,6 +46,8 @@ export default function BookDetailPage() {
             finalCoverUrl = supabase.storage.from('covers').getPublicUrl(path).data.publicUrl
         }
 
+        const vivliothiki_onoma = vivliothikes.find(v => v.id === values.vivliothiki_id)?.onoma ?? null
+
         await supabase.from('books').update({
             kodikos: values.kodikos || null,
             titlos: values.titlos,
@@ -48,6 +58,7 @@ export default function BookDetailPage() {
             ekdosi: values.ekdosi || null,
             etos: values.etos ? parseInt(values.etos) : null,
             rafi_id: values.rafi_id || null,
+            vivliothiki_onoma,
             glossa: values.glossa || null,
             isbn: values.isbn || null,
             simeioseis: values.simeioseis || null,
@@ -69,9 +80,7 @@ export default function BookDetailPage() {
     if (!book) return <p className="p-8 text-center text-sm text-gray-400">Φόρτωση...</p>
 
     if (editing) {
-        // Find vivliothiki_id from the nested rafi relation
-        const vivliothiki_id = book.rafi?.vivliothiki_id ?? ''
-
+        const vivliothiki_id = (book.rafi as { vivliothiki_id?: string } | undefined)?.vivliothiki_id ?? ''
         return (
             <div className="pb-8">
                 <TopBar title="Επεξεργασία" backHref="/" />
@@ -100,9 +109,9 @@ export default function BookDetailPage() {
         )
     }
 
-    // Location label
-    const locationLabel = book.rafi
-        ? `${book.rafi.vivliothiki?.onoma} / Σειρά ${book.rafi.seira} / Στήλη ${book.rafi.stili}`
+    const rafi = book.rafi as ({ seira: number; stili: number; vivliothiki: { onoma: string } }) | undefined
+    const locationLabel = rafi
+        ? `${rafi.vivliothiki.onoma} / Σειρά ${rafi.seira} / Στήλη ${rafi.stili}`
         : '—'
 
     const fields: [string, string | number | null][] = [
@@ -121,7 +130,6 @@ export default function BookDetailPage() {
     return (
         <div className="pb-8">
             <TopBar title={book.titlos} backHref="/" />
-
             <div className="flex gap-3 px-4 py-3 border-b border-gray-100">
                 <Button variant="outline" onClick={() => setEditing(true)} className="flex-1 h-11 text-base">
                     Επεξεργασία
@@ -131,7 +139,6 @@ export default function BookDetailPage() {
                     Διαγραφή
                 </Button>
             </div>
-
             <div className="px-4 py-5 space-y-5">
                 <div className="flex gap-4 items-start">
                     {book.cover_url ? (
@@ -147,7 +154,6 @@ export default function BookDetailPage() {
                         {book.syngrafeas && <p className="text-sm text-gray-500 mt-1">{book.syngrafeas}</p>}
                     </div>
                 </div>
-
                 <div className="divide-y divide-gray-100">
                     {fields.map(([label, value]) => (
                         <div key={label} className="flex justify-between py-3 gap-4">
@@ -156,7 +162,6 @@ export default function BookDetailPage() {
                         </div>
                     ))}
                 </div>
-
                 {book.simeioseis && (
                     <div className="bg-gray-50 rounded-xl p-4">
                         <p className="text-xs text-gray-400 mb-1">Σημειώσεις</p>
